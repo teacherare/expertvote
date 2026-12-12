@@ -10,6 +10,27 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/experts/$(uid))
         && get(/databases/$(database)/documents/experts/$(uid)).data.approved == true;
     }
+    function resultsVisible() {
+      return exists(/databases/$(database)/documents/settings/controls)
+        && get(/databases/$(database)/documents/settings/controls).data.resultsVisible == true;
+    }
+    function editingEnabled() {
+      return !exists(/databases/$(database)/documents/settings/controls)
+        || get(/databases/$(database)/documents/settings/controls).data.editingEnabled == true;
+    }
+    function preservesSavedScores() {
+      let diff = request.resource.data.scores.diff(resource.data.scores);
+      return diff.changedKeys().size() == 0 && diff.removedKeys().size() == 0;
+    }
+    match /settings/controls {
+      allow get: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['resultsVisible','editingEnabled'])
+        && request.resource.data.keys().hasAll(['resultsVisible','editingEnabled'])
+        && request.resource.data.resultsVisible is bool
+        && request.resource.data.editingEnabled is bool;
+      allow delete, list: if false;
+    }
     function validScores() {
       let scores = request.resource.data.scores;
       return request.resource.data.keys().hasOnly(['scores'])
@@ -46,9 +67,12 @@ service cloud.firestore {
     // Public, pseudonymous ballots for client-side calculation of public ranking.
     // No names, emails or other personal expert info in this collection.
     match /ballots/{uid} {
-      allow read: if true;
-      allow create, update: if signedIn() && request.auth.uid == uid && !isAdmin()
+      allow get: if resultsVisible() || isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow list: if resultsVisible() || isAdmin();
+      allow create: if signedIn() && request.auth.uid == uid && !isAdmin()
         && isApproved(uid) && validScores();
+      allow update: if signedIn() && request.auth.uid == uid && !isAdmin()
+        && isApproved(uid) && validScores() && (editingEnabled() || preservesSavedScores());
       allow delete: if isAdmin();
     }
     match /{document=**} { allow read, write: if false; }

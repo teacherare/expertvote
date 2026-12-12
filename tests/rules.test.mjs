@@ -26,7 +26,25 @@ test('server rules: registration, approval, score uniqueness, access boundaries'
   for(const scores of [{a:42,b:42},{a:0,b:0},{a:-1},{a:51},{a:4.2},{a:'42'},{z:1}])await assertFails(setDoc(doc(e1,'ballots/e1'),{scores}));
   await assertFails(setDoc(doc(e1,'ballots/e2'),{scores:{a:5}}));
   await assertFails(setDoc(doc(e1,'ballots/e1'),{scores:{a:42},email:'x@example.com'}));
+  // By default results are hidden, but experts can still read their own ballots.
+  await assertFails(getDocs(collection(guest,'ballots')));
+  await assertFails(getDoc(doc(guest,'ballots/e1')));
+  await assertFails(getDocs(collection(e1,'ballots')));
+  await assertFails(getDoc(doc(e1,'ballots/e2')));
+  await assertSucceeds(getDoc(doc(e1,'ballots/e1')));
+  await assertSucceeds(getDocs(collection(admin,'ballots')));
+  await assertFails(setDoc(doc(e1,'settings/controls'),{resultsVisible:true,editingEnabled:true}));
+  await assertSucceeds(setDoc(doc(admin,'settings/controls'),{resultsVisible:false,editingEnabled:false}));
+  await assertFails(setDoc(doc(e1,'ballots/e1'),{scores:{a:41,b:0,c:50}}));
+  await assertFails(setDoc(doc(e1,'ballots/e1'),{scores:{a:42,c:50}}));
+  await assertFails(setDoc(doc(e2,'ballots/e2'),{scores:{a:42,b:0,c:42}}));
+  await assertSucceeds(setDoc(doc(e2,'ballots/e2'),{scores:{a:42,b:0,c:49}}));
+  await assertSucceeds(setDoc(doc(newcomer,'ballots/new'),{scores:{a:42,b:0}}));
+  await assertSucceeds(setDoc(doc(admin,'settings/controls'),{resultsVisible:true,editingEnabled:true}));
   await assertSucceeds(getDocs(collection(guest,'ballots')));
+  await assertSucceeds(setDoc(doc(e1,'ballots/e1'),{scores:{a:41,b:0,c:50}}));
+  await assertSucceeds(setDoc(doc(admin,'settings/controls'),{resultsVisible:false,editingEnabled:true}));
+  await assertFails(getDocs(collection(guest,'ballots')));
   await assertFails(getDocs(collection(guest,'experts')));
   await assertFails(getDoc(doc(e1,'experts/e2')));
   await assertSucceeds(getDocs(collection(admin,'experts')));
