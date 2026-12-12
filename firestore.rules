@@ -1,0 +1,56 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/settings/admin)
+        && get(/databases/$(database)/documents/settings/admin).data.uid == request.auth.uid;
+    }
+    function isApproved(uid) {
+      return exists(/databases/$(database)/documents/experts/$(uid))
+        && get(/databases/$(database)/documents/experts/$(uid)).data.approved == true;
+    }
+    function validScores() {
+      let scores = request.resource.data.scores;
+      return request.resource.data.keys().hasOnly(['scores'])
+        && scores is map && scores.size() <= 51
+        && exists(/databases/$(database)/documents/settings/roster)
+        && scores.keys().hasOnly(get(/databases/$(database)/documents/settings/roster).data.students.keys())
+        && scores.values().hasOnly([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50])
+        && scores.values().toSet().size() == scores.size();
+    }
+    // Admin UID is set in Firebase Console only. Website users cannot grant themselves admin rights.
+    match /settings/admin {
+      allow get: if signedIn();
+      allow list, write: if false;
+    }
+    match /settings/roster {
+      allow get: if true;
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['students'])
+        && request.resource.data.students is map && request.resource.data.students.size() <= 51;
+      allow delete, list: if false;
+    }
+    match /experts/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if signedIn() && request.auth.uid == uid && !isAdmin()
+        && request.resource.data.keys().hasOnly(['name','approved'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 100 && request.resource.data.approved == false;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approved'])
+        && request.resource.data.approved is bool;
+      allow delete: if false;
+    }
+    // Public, pseudonymous ballots for client-side calculation of public ranking.
+    // No names, emails or other personal expert info in this collection.
+    match /ballots/{uid} {
+      allow read: if true;
+      allow create, update: if signedIn() && request.auth.uid == uid && !isAdmin()
+        && isApproved(uid) && validScores();
+      allow delete: if isAdmin();
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

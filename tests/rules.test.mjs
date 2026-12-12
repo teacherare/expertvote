@@ -1,0 +1,36 @@
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { doc, setDoc, getDoc, updateDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
+import { before, after, test } from 'node:test';
+import {readFileSync} from 'node:fs';
+let env;
+before(async()=>{
+  env=await initializeTestEnvironment({projectId:'demo-expertvote',firestore:{rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();await setDoc(doc(db,'settings/admin'),{uid:'admin'});await setDoc(doc(db,'settings/roster'),{students:{a:'Ali',b:'Vali',c:'Hasan'}});for(const uid of ['e1','e2'])await setDoc(doc(db,'experts',uid),{name:uid,approved:true});});
+});
+after(async()=>{await env?.cleanup();});
+test('server rules: registration, approval, score uniqueness, access boundaries',async()=>{
+  const admin=env.authenticatedContext('admin').firestore(), e1=env.authenticatedContext('e1').firestore(), e2=env.authenticatedContext('e2').firestore(), newcomer=env.authenticatedContext('new').firestore(), guest=env.unauthenticatedContext().firestore();
+  await assertSucceeds(getDoc(doc(guest,'settings/roster')));
+  await assertFails(setDoc(doc(guest,'ballots/guest'),{scores:{a:42}}));
+  await assertFails(setDoc(doc(e1,'settings/admin'),{uid:'e1'}));
+  await assertFails(setDoc(doc(e1,'settings/roster'),{students:{x:'X'}}));
+  await assertSucceeds(setDoc(doc(admin,'settings/roster'),{students:{a:'Ali',b:'Vali',c:'Hasan'}}));
+  await assertFails(setDoc(doc(newcomer,'experts/new'),{name:'New expert',approved:true}));
+  await assertSucceeds(setDoc(doc(newcomer,'experts/new'),{name:'New expert',approved:false}));
+  await assertFails(updateDoc(doc(newcomer,'experts/new'),{approved:true}));
+  await assertFails(setDoc(doc(newcomer,'ballots/new'),{scores:{a:42}}));
+  await assertSucceeds(updateDoc(doc(admin,'experts/new'),{approved:true}));
+  await assertSucceeds(setDoc(doc(newcomer,'ballots/new'),{scores:{a:42}}));
+  await assertSucceeds(setDoc(doc(e1,'ballots/e1'),{scores:{a:42,b:0,c:50}}));
+  await assertSucceeds(setDoc(doc(e2,'ballots/e2'),{scores:{a:42,b:0}}));
+  for(const scores of [{a:42,b:42},{a:0,b:0},{a:-1},{a:51},{a:4.2},{a:'42'},{z:1}])await assertFails(setDoc(doc(e1,'ballots/e1'),{scores}));
+  await assertFails(setDoc(doc(e1,'ballots/e2'),{scores:{a:5}}));
+  await assertFails(setDoc(doc(e1,'ballots/e1'),{scores:{a:42},email:'x@example.com'}));
+  await assertSucceeds(getDocs(collection(guest,'ballots')));
+  await assertFails(getDocs(collection(guest,'experts')));
+  await assertFails(getDoc(doc(e1,'experts/e2')));
+  await assertSucceeds(getDocs(collection(admin,'experts')));
+  await assertSucceeds(updateDoc(doc(admin,'experts/e1'),{approved:false}));
+  await assertFails(setDoc(doc(e1,'ballots/e1'),{scores:{a:4}}));
+  await assertSucceeds(deleteDoc(doc(admin,'ballots/e1')));
+});

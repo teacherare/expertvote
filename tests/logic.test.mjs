@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {validateBallot,rankStudents,duplicateScores,SCORE_VALUES,formatScore} from '../logic.js';
+const students={a:'Ali',b:'Vali',c:'Hasan',d:'Husan'};
+test('51 unique permitted values, display scores',()=>{assert.equal(SCORE_VALUES.length,51);assert.equal(formatScore(42),'4.2');assert.equal(formatScore(0),'0.0');assert.equal(formatScore(50),'5.0');});
+test('valid partial and complete ballot, including zero',()=>{assert.equal(validateBallot({a:42,b:0,c:50},students),'');assert.equal(validateBallot({},students),'');});
+test('reject duplicates, bad values, unknown students',()=>{for(const ballot of [{a:42,b:42},{a:0,b:0},{a:-1},{a:51},{a:4.2},{a:'42'},{z:1},{a:null}])assert.notEqual(validateBallot(ballot,students),'');assert.deepEqual([...duplicateScores({a:42,b:42,c:0})],[42]);});
+test('different experts may give same values and zeros count',()=>{const rows=rankStudents(students,{u:{scores:{a:42,b:0}},v:{scores:{a:42,b:50}}});assert.equal(rows[0].average,4.2);assert.equal(rows[1].average,2.5);assert.equal(rows[1].count,2);assert.equal(rows[2].rank,null);});
+test('exact ties share rank even with different number of experts',()=>{const rows=rankStudents(students,{u:{scores:{a:40,b:30,c:0}},v:{scores:{b:50}}});assert.deepEqual(rows.map(r=>r.rank),[1,1,3,null]);assert.equal(rows[2].average,0);});
+test('partial ballots, missing values and invalid historic entries',()=>{const rows=rankStudents(students,{u:{scores:{a:50,b:0,z:42,c:51,d:'42'}}});assert.equal(rows[0].average,5);assert.equal(rows[1].average,0);assert.equal(rows[2].average,null);});

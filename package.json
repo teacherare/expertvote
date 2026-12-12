@@ -1,0 +1,1 @@
+{"name":"expertvote-pages","private":true,"type":"module","scripts":{"test":"node --test tests/logic.test.mjs","test:rules":"firebase emulators:exec --only firestore --project demo-expertvote 'node --test tests/rules.test.mjs'"},"devDependencies":{"@firebase/rules-unit-testing":"^5.0.0","firebase":"^12.7.0","firebase-tools":"^14.0.0"}}
